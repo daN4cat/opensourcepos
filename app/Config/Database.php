@@ -138,5 +138,9 @@ class Database extends Config
             $config['password'] = !getenv('MYSQL_PASSWORD') ? $config['password'] : getenv('MYSQL_PASSWORD');
             $config['database'] = !getenv('MYSQL_DB_NAME') ? $config['database'] : getenv('MYSQL_DB_NAME');
         }
+
+        if (!str_contains(strtolower($this->tests['database']), 'test')) {
+            $this->tests['database'] .= '_tests';
+        }
     }
 }

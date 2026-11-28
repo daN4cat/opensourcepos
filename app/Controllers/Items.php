@@ -363,7 +363,28 @@ class Items extends Secure_Controller
      */
     public function getSuggestCategory(): ResponseInterface
     {
-        $suggestions = $this->item->get_category_suggestions($this->request->getGet('term'));
+        $suggestions = $this->item->get_category_suggestions($this->request->getGet('term') ?? '');
+
+        return $this->response->setJSON($suggestions);
+    }
+
+    public function getSuggestSeason(): ResponseInterface
+    {
+        $suggestions = $this->item->get_season_suggestions($this->request->getGet('term') ?? '');
+
+        return $this->response->setJSON($suggestions);
+    }
+
+    public function getSuggestColor(): ResponseInterface
+    {
+        $suggestions = $this->item->get_color_suggestions($this->request->getGet('term') ?? '');
+
+        return $this->response->setJSON($suggestions);
+    }
+
+    public function getSuggestSize(): ResponseInterface
+    {
+        $suggestions = $this->item->get_size_suggestions($this->request->getGet('term') ?? '');
 
         return $this->response->setJSON($suggestions);
     }
@@ -410,15 +431,13 @@ class Items extends Secure_Controller
     {
         $item_id ??= NEW_ENTRY;
 
-        if ($item_id === NEW_ENTRY) {
-            $data = [];
-        }
-
+        $data = [];
         $data['allow_temp_item'] = $this->session->get('allow_temp_items'); // allow_temp_items is set in the index function of items.php or sales.php
         $data['item_tax_info'] = $this->item_taxes->get_info($item_id);
         $data['default_tax_1_rate'] = '';
         $data['default_tax_2_rate'] = '';
-        $data['item_kit_disabled'] = !$this->employee->has_grant('item_kits', $this->employee->get_logged_in_employee_info()->person_id);
+        $person_id = $this->employee->get_logged_in_employee_info()?->person_id ?? $this->session->get('person_id');
+        $data['item_kit_disabled'] = !$this->employee->has_grant('item_kits', $person_id);
         $data['definition_values'] = $this->attribute->get_attributes_by_item($item_id);
         $data['definition_names'] = $this->attribute->getDefinitionNames();
 
@@ -428,24 +447,27 @@ class Items extends Secure_Controller
 
         $item_info = $this->item->getInfo($item_id);
 
-        $data['allow_temp_item'] = ($data['allow_temp_item'] === 1 && $item_id !== NEW_ENTRY && $item_info->item_type != ITEM_TEMP) ? 0 : 1;
+        $data['allow_temp_item'] = ($data['allow_temp_item'] === 1 && $item_id !== NEW_ENTRY && (int) $item_info->item_type !== ITEM_TEMP) ? 0 : 1;
 
-        $use_destination_based_tax = (bool)$this->config['use_destination_based_tax'];
-        $data['include_hsn'] = $this->config['include_hsn'] === '1';
-        $data['category_dropdown'] = $this->config['category_dropdown'];
+        $use_destination_based_tax = (bool) ($this->config['use_destination_based_tax'] ?? false);
+        $data['include_hsn'] = ($this->config['include_hsn'] ?? '0') === '1';
+        $data['category_dropdown'] = $this->config['category_dropdown'] ?? '0';
 
-        if ($data['category_dropdown'] === '1') {
-            $categories = ['' => lang('Items.none')];
+        $categories = ['' => lang('Items.none')];
+        $data['categories'] = $categories;
+        $data['selected_category'] = $item_info->category ?? '';
+
+        if ((string) $data['category_dropdown'] === '1') {
             $categoryOptions = $this->attribute->getDefinitionValues(CATEGORY_DEFINITION_ID);
-            $categoryOptions = array_combine($categoryOptions, $categoryOptions);    // Overwrite indexes with values for saving in items table instead of attributes
-            $data['categories'] = array_merge($categories, $categoryOptions);
-
-            $data['selected_category'] = $item_info->category;
+            if (! empty($categoryOptions)) {
+                $categoryOptions = array_combine($categoryOptions, $categoryOptions);    // Overwrite indexes with values for saving in items table instead of attributes
+                $data['categories'] = array_merge($categories, $categoryOptions);
+            }
         }
 
         if ($item_id === NEW_ENTRY) {
-            $data['default_tax_1_rate'] = $this->config['default_tax_1_rate'];
-            $data['default_tax_2_rate'] = $this->config['default_tax_2_rate'];
+            $data['default_tax_1_rate'] = $this->config['default_tax_1_rate'] ?? '';
+            $data['default_tax_2_rate'] = $this->config['default_tax_2_rate'] ?? '';
 
             $item_info->receiving_quantity = 1;
             $item_info->reorder_level = 1;
@@ -457,15 +479,15 @@ class Items extends Secure_Controller
             $item_info->pack_name = lang('Items.default_pack_name');
 
             if ($use_destination_based_tax) {
-                $item_info->tax_category_id = $this->config['default_tax_category'];
+                $item_info->tax_category_id = $this->config['default_tax_category'] ?? null;
             }
         }
 
         $data['standard_item_locked'] = (
             $data['item_kit_disabled']
-            && $item_info->item_type == ITEM_KIT
-            && !$data['allow_temp_item']
-            && !($this->config['derive_sale_quantity'] === '1')
+            && (int) $item_info->item_type === ITEM_KIT
+            && ! $data['allow_temp_item']
+            && !(($this->config['derive_sale_quantity'] ?? '0') === '1')
         );
 
         $data['item_info'] = $item_info;
@@ -477,10 +499,10 @@ class Items extends Secure_Controller
         }
 
         $data['suppliers'] = $suppliers;
-        $data['selected_supplier'] = $item_info->supplier_id;
+        $data['selected_supplier'] = $item_info->supplier_id ?? null;
 
         $data['hsn_code'] = $data['include_hsn']
-            ? $item_info->hsn_code
+            ? ($item_info->hsn_code ?? '')
             : '';
 
         if ($use_destination_based_tax) {
@@ -493,22 +515,22 @@ class Items extends Secure_Controller
 
             $tax_category = '';
 
-            if ($item_info->tax_category_id !== null) {
+            if (($item_info->tax_category_id ?? null) !== null) {
                 $tax_category_info = $this->tax_category->get_info($item_info->tax_category_id);
-                $tax_category = $tax_category_info->tax_category;
+                $tax_category = $tax_category_info->tax_category ?? '';
             }
 
             $data['tax_categories'] = $tax_categories;
             $data['tax_category'] = $tax_category;
-            $data['tax_category_id'] = $item_info->tax_category_id;
+            $data['tax_category_id'] = $item_info->tax_category_id ?? null;
         } else {
             $data['use_destination_based_tax'] = false;
             $data['tax_categories'] = [];
             $data['tax_category'] = '';
         }
 
-        $data['logo_exists'] = $item_info->pic_filename !== null;
-        if ($item_info->pic_filename != null) {
+        $data['logo_exists'] = ($item_info->pic_filename ?? null) !== null;
+        if (($item_info->pic_filename ?? null) != null) {
             $file_extension = pathinfo($item_info->pic_filename, PATHINFO_EXTENSION);
             if (empty($file_extension)) {
                 $images = glob("./uploads/item_pics/$item_info->pic_filename.*");
@@ -521,19 +543,21 @@ class Items extends Secure_Controller
         }
 
         $stock_locations = $this->stock_location->getUndeletedAll()->getResultArray();
+        $location_array = [];
 
         foreach ($stock_locations as $location) {
-            $quantity = $this->item_quantity->get_item_quantity($item_id, $location['location_id'])->quantity;
+            $item_quantity_row = $this->item_quantity->get_item_quantity($item_id, $location['location_id']);
+            $quantity = $item_quantity_row?->quantity ?? 0;
             $quantity = ($item_id === NEW_ENTRY) ? 0 : $quantity;
             $location_array[$location['location_id']] = ['location_name' => $location['location_name'], 'quantity' => $quantity];
-            $data['stock_locations'] = $location_array;
         }
+        $data['stock_locations'] = $location_array;
 
-        $data['selected_low_sell_item_id'] = $item_info->low_sell_item_id;
+        $data['selected_low_sell_item_id'] = $item_info->low_sell_item_id ?? 0;
 
-        if ($item_id !== NEW_ENTRY && $item_info->item_id !== $item_info->low_sell_item_id) {
+        if ($item_id !== NEW_ENTRY && isset($item_info->item_id, $item_info->low_sell_item_id) && $item_info->item_id !== $item_info->low_sell_item_id) {
             $low_sell_item_info = $this->item->getInfo($item_info->low_sell_item_id);
-            $data['selected_low_sell_item'] = implode(NAME_SEPARATOR, [$low_sell_item_info->name, $low_sell_item_info->pack_name]);
+            $data['selected_low_sell_item'] = implode(NAME_SEPARATOR, [$low_sell_item_info->name ?? '', $low_sell_item_info->pack_name ?? '']);
         } else {
             $data['selected_low_sell_item'] = '';
         }
@@ -785,49 +809,40 @@ class Items extends Secure_Controller
 
     private function validateItemFields(int $itemId): ?ResponseInterface
     {
+        $rules = [
+            'season' => 'required',
+        ];
+        $messages = [
+            'season' => [
+                'required' => lang('Items.season_required'),
+            ],
+        ];
+
         $itemNumber = $this->request->getPost('item_number');
 
         if (!empty($itemNumber)) {
-            $rules = [
-                'item_number' => 'alpha_numeric_punct',
+            $rules['item_number'] = 'alpha_numeric_punct';
+            $messages['item_number'] = [
+                'alpha_numeric_punct' => lang('Items.item_number_invalid'),
             ];
-            $messages = [
-                'item_number' => [
-                    'alpha_numeric_punct' => lang('Items.item_number_invalid'),
-                ],
-            ];
-
-            $error = $this->validateFields($rules, $messages, $itemId);
-            if ($error !== null) {
-                return $error;
-            }
         }
 
         $taxNamesInput = $this->request->getPost('tax_names');
         $taxPercentsInput = $this->request->getPost('tax_percents');
 
         if (!empty($taxNamesInput) || !empty($taxPercentsInput)) {
-            $rules = [
-                'tax_names.*'    => 'permit_empty|max_length[255]|unicode_alpha_numeric_punct',
-                'tax_percents.*' => 'permit_empty|nonNegativeDecimal',
+            $rules['tax_names.*'] = 'permit_empty|max_length[255]|unicode_alpha_numeric_punct';
+            $rules['tax_percents.*'] = 'permit_empty|nonNegativeDecimal';
+            $messages['tax_names.*'] = [
+                'max_length'                  => lang('Items.tax_name_invalid'),
+                'unicode_alpha_numeric_punct' => lang('Items.tax_name_invalid'),
             ];
-            $messages = [
-                'tax_names.*'    => [
-                    'max_length'                  => lang('Items.tax_name_invalid'),
-                    'unicode_alpha_numeric_punct' => lang('Items.tax_name_invalid'),
-                ],
-                'tax_percents.*' => [
-                    'nonNegativeDecimal' => lang('Items.tax_percent_non_negative'),
-                ],
+            $messages['tax_percents.*'] = [
+                'nonNegativeDecimal' => lang('Items.tax_percent_non_negative'),
             ];
-
-            $error = $this->validateFields($rules, $messages, $itemId);
-            if ($error !== null) {
-                return $error;
-            }
         }
 
-        return null;
+        return $this->validateFields($rules, $messages, $itemId);
     }
 
     private function validateBulkUpdateFields(): ?ResponseInterface
@@ -893,6 +908,9 @@ class Items extends Secure_Controller
             'name'                  => $this->request->getPost('name'),
             'description'           => $this->request->getPost('description', FILTER_SANITIZE_FULL_SPECIAL_CHARS),
             'category'              => $this->request->getPost('category'),
+            'season'                => $this->request->getPost('season') ?? '',
+            'color'                 => $this->request->getPost('color') ?? '',
+            'size'                  => $this->request->getPost('size') ?? '',
             'item_type'             => $itemType,
             'stock_type'            => $this->request->getPost('stock_type') === null ? HAS_STOCK : intval($this->request->getPost('stock_type')),
             'supplier_id'           => empty($this->request->getPost('supplier_id')) ? null : intval($this->request->getPost('supplier_id')),
@@ -1313,6 +1331,9 @@ class Items extends Secure_Controller
                             'name'          => $row['Item Name'],
                             'description'   => filter_var($row['Description'], FILTER_SANITIZE_FULL_SPECIAL_CHARS),
                             'category'      => $row['Category'],
+                            'season'        => $row['Season'] ?? '',
+                            'color'         => $row['Color'] ?? '',
+                            'size'          => $row['Size'] ?? '',
                             'cost_price'    => $row['Cost Price'],
                             'unit_price'    => $row['Unit Price'],
                             'reorder_level' => $row['Reorder Level'],

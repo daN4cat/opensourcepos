@@ -441,8 +441,11 @@ class Employee extends Person
     /**
      * Determines whether the employee has access to at least one submodule
      */
-    public function has_module_grant(string $permission_id, int $person_id): bool
+    public function has_module_grant(string $permission_id, ?int $person_id): bool
     {
+        if ($person_id === null) {
+            return false;
+        }
         $builder = $this->db->table('grants');
         $builder->like('permission_id', $permission_id, 'after');
         $builder->where('person_id', $person_id);

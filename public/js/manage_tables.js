@@ -86,6 +86,8 @@
                         const node = $('<div></div>');
                         $.get($link.attr('href') || $link.data('href'), function(data) {
                             node.html(data);
+                        }).fail(function(jqXHR) {
+                            node.html('<div class="alert alert-danger" style="margin: 15px;">Failed to load form: ' + (jqXHR.statusText || 'Server Error') + '</div>');
                         });
                         return node;
                     })

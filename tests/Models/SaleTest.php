@@ -561,4 +561,60 @@ class SaleTest extends CIUnitTestCase
         $this->assertSame(INSUFFICIENT_GIFTCARD_BALANCE, $result);
         $this->assertSame($salesCountBefore, $this->countSalesRows());
     }
+
+    public function testSaveValue_RecordsItemSeasonInSalesItems(): void
+    {
+        $employeeId = $this->createEmployee();
+        $itemId = $this->createTestItem(HAS_NO_STOCK);
+
+        // Assign a season to the test item
+        \Config\Database::connect()->table('items')->where('item_id', $itemId)->update(['season' => 'FW26']);
+
+        $saleModel = model(Sale::class);
+        $items = $this->buildCartLine($itemId, 1, 100.00);
+        $items[0]['season'] = 'FW26';
+
+        $payments = [
+            0 => [
+                'payment_type'    => lang('Sales.cash'),
+                'payment_amount'  => 100.00,
+                'cash_refund'     => 0,
+                'cash_adjustment' => 0,
+            ],
+        ];
+
+        $saleIdParam = NEW_ENTRY;
+        $saleStatus = COMPLETED;
+        $customer = NEW_ENTRY;
+
+        $salesTaxes = [[], []];
+
+        $saleId = $saleModel->save_value(
+            $saleIdParam,
+            $saleStatus,
+            $items,
+            $customer,
+            $employeeId,
+            'test season sale',
+            null,
+            null,
+            null,
+            SALE_TYPE_POS,
+            $payments,
+            null,
+            $salesTaxes
+        );
+
+        $this->assertGreaterThan(0, $saleId);
+
+        $salesItem = \Config\Database::connect()
+            ->table('sales_items')
+            ->where('sale_id', $saleId)
+            ->where('item_id', $itemId)
+            ->get()
+            ->getRow();
+
+        $this->assertNotNull($salesItem);
+        $this->assertSame('FW26', $salesItem->season);
+    }
 }

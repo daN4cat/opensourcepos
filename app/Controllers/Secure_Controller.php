@@ -35,6 +35,10 @@ class Secure_Controller extends BaseController
         $config = config(OSPOS::class)->settings;
         $validation = Services::validation();
 
+        if (!$this->employee->is_logged_in()) {
+            throw new RedirectException('login');
+        }
+
         $loggedInEmployeeInfo = $this->employee->get_logged_in_employee_info();
         if (
             !$this->employee->has_module_grant($module_id, $loggedInEmployeeInfo->person_id)

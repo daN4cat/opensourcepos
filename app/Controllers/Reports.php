@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Models\Attribute;
 use App\Models\Customer;
+use App\Models\Item;
 use App\Models\Stock_location;
 use App\Models\Supplier;
 use App\Models\Reports\Detailed_item_sales;
@@ -16,6 +17,8 @@ use App\Models\Reports\Specific_discount;
 use App\Models\Reports\Specific_employee;
 use App\Models\Reports\Specific_supplier;
 use App\Models\Reports\Summary_categories;
+use App\Models\Reports\Summary_cost_sales;
+use App\Models\Reports\Summary_cost_sales_by_supplier;
 use App\Models\Reports\Summary_customers;
 use App\Models\Reports\Summary_discounts;
 use App\Models\Reports\Summary_employees;
@@ -37,10 +40,13 @@ class Reports extends Secure_Controller
     private Attribute $attribute;
     private array $config;
     private Customer $customer;
+    private Item $item;
     private Stock_location $stock_location;
     private Summary_sales $summary_sales;
     private Summary_sales_taxes $summary_sales_taxes;
     private Summary_categories $summary_categories;
+    private Summary_cost_sales $summary_cost_sales;
+    private Summary_cost_sales_by_supplier $summary_cost_sales_by_supplier;
     private Summary_expenses_categories $summary_expenses_categories;
     private Summary_customers $summary_customers;
     private Summary_items $summary_items;
@@ -61,13 +67,16 @@ class Reports extends Secure_Controller
         $request = Services::request();
         $methodName = urldecode($request->getUri()->getSegment(2));
 
-        $this->attribute = config(Attribute::class);
+        $this->attribute = model(Attribute::class);
         $this->config = config(OSPOS::class)->settings;
         $this->customer = model(Customer::class);
+        $this->item = model(Item::class);
         $this->stock_location = model(Stock_location::class);
         $this->summary_sales = model(Summary_sales::class);
         $this->summary_sales_taxes = model(Summary_sales_taxes::class);
         $this->summary_categories = model(Summary_categories::class);
+        $this->summary_cost_sales = model(Summary_cost_sales::class);
+        $this->summary_cost_sales_by_supplier = model(Summary_cost_sales_by_supplier::class);
         $this->summary_expenses_categories = model(Summary_expenses_categories::class);
         $this->summary_customers = model(Summary_customers::class);
         $this->summary_items = model(Summary_items::class);
@@ -657,6 +666,98 @@ class Reports extends Secure_Controller
         return view('reports/tabular', $data);
     }
 
+    public function summary_cost_sales(string $startDate, string $endDate, string $saleType = 'complete', string $locationId = 'all'): string
+    {
+        $this->clearCache();
+
+        $inputs = [
+            'start_date'  => $startDate,
+            'end_date'    => $endDate,
+            'sale_type'   => $saleType,
+            'location_id' => $locationId,
+        ];
+
+        $reportData = $this->summary_cost_sales->getData($inputs);
+        $summary    = $this->summary_cost_sales->getSummaryData($inputs);
+
+        $tabularData = [];
+
+        foreach ($reportData as $row) {
+            $tabularData[] = [
+                'season'       => $row['season'],
+                'stock_cost'   => to_currency($row['stock_cost']),
+                'cost_of_sale' => to_currency($row['cost_of_sale']),
+                'total_cost'   => to_currency($row['total_cost']),
+                'revenue'      => to_currency($row['revenue']),
+                'mark_up'      => to_decimals($row['mark_up']),
+            ];
+        }
+
+        $data = [
+            'title'        => lang('Reports.cost_sales_summary_report'),
+            'subtitle'     => $this->_get_subtitle_report(['start_date' => $startDate, 'end_date' => $endDate]),
+            'headers'      => $this->summary_cost_sales->getDataColumns(),
+            'data'         => $tabularData,
+            'summary_data' => $summary,
+        ];
+
+        return view('reports/tabular', $data);
+    }
+
+    public function summary_cost_sales_by_supplier_input(): string
+    {
+        $this->clearCache();
+
+        $stockLocations              = $data = $this->stock_location->get_allowed_locations('sales');
+        $stockLocations['all']       = lang('Reports.all');
+        $data['stock_locations']     = array_reverse($stockLocations, true);
+        $data['mode']                = 'sale';
+        $data['season_type_options'] = $this->item->get_seasons();
+        $data['sale_type_options']   = $this->get_sale_type_options();
+
+        return view('reports/date_input', $data);
+    }
+
+    public function summary_cost_sales_by_supplier(string $startDate, string $endDate, string $saleType = 'complete', string $locationId = 'all', string $season = ''): string
+    {
+        $this->clearCache();
+
+        $inputs = [
+            'start_date'  => $startDate,
+            'end_date'    => $endDate,
+            'sale_type'   => $saleType,
+            'location_id' => $locationId,
+            'season'      => $season,
+        ];
+
+        $reportData = $this->summary_cost_sales_by_supplier->getData($inputs);
+        $summary    = $this->summary_cost_sales_by_supplier->getSummaryData($inputs);
+
+        $tabularData = [];
+
+        foreach ($reportData as $row) {
+            $tabularData[] = [
+                'season'       => $row['season'],
+                'supplier'     => $row['supplier'],
+                'stock_cost'   => to_currency($row['stock_cost']),
+                'cost_of_sale' => to_currency($row['cost_of_sale']),
+                'total_cost'   => to_currency($row['total_cost']),
+                'revenue'      => to_currency($row['revenue']),
+                'mark_up'      => to_decimals($row['mark_up']),
+            ];
+        }
+
+        $data = [
+            'title'        => lang('Reports.cost_sales_by_supplier_summary_report'),
+            'subtitle'     => $this->_get_subtitle_report(['start_date' => $startDate, 'end_date' => $endDate]),
+            'headers'      => $this->summary_cost_sales_by_supplier->getDataColumns(),
+            'data'         => $tabularData,
+            'summary_data' => $summary,
+        ];
+
+        return view('reports/tabular', $data);
+    }
+
     /**
      * Input for reports that require only a date range. Used in app/Config/Routes.php
      *
@@ -1240,6 +1341,81 @@ class Reports extends Secure_Controller
         return view('reports/graphical', $data);
     }
 
+    public function graphical_summary_cost_sales(string $startDate, string $endDate, string $saleType = 'complete', string $locationId = 'all'): string
+    {
+        $this->clearCache();
+
+        $inputs = [
+            'start_date'  => $startDate,
+            'end_date'    => $endDate,
+            'sale_type'   => $saleType,
+            'location_id' => $locationId,
+        ];
+
+        $reportData = $this->summary_cost_sales->getData($inputs);
+        $summary    = $this->summary_cost_sales->getSummaryData($inputs);
+
+        $labels = [];
+        $series = [];
+
+        foreach ($reportData as $row) {
+            $labels[] = $row['season'];
+            $series[] = $row['revenue'];
+        }
+
+        $data = [
+            'title'          => lang('Reports.cost_sales_summary_report'),
+            'subtitle'       => $this->_get_subtitle_report(['start_date' => $startDate, 'end_date' => $endDate]),
+            'chart_type'     => 'reports/graphs/bar',
+            'labels_1'       => $labels,
+            'series_data_1'  => $series,
+            'summary_data_1' => $summary,
+            'yaxis_title'    => lang('Reports.revenue'),
+            'xaxis_title'    => lang('Reports.season'),
+            'show_currency'  => true,
+        ];
+
+        return view('reports/graphical', $data);
+    }
+
+    public function graphical_summary_cost_sales_by_supplier(string $startDate, string $endDate, string $saleType = 'complete', string $locationId = 'all', string $season = ''): string
+    {
+        $this->clearCache();
+
+        $inputs = [
+            'start_date'  => $startDate,
+            'end_date'    => $endDate,
+            'sale_type'   => $saleType,
+            'location_id' => $locationId,
+            'season'      => $season,
+        ];
+
+        $reportData = $this->summary_cost_sales_by_supplier->getData($inputs);
+        $summary    = $this->summary_cost_sales_by_supplier->getSummaryData($inputs);
+
+        $labels = [];
+        $series = [];
+
+        foreach ($reportData as $row) {
+            $labels[] = $row['supplier'];
+            $series[] = $row['revenue'];
+        }
+
+        $data = [
+            'title'          => lang('Reports.cost_sales_by_supplier_summary_report'),
+            'subtitle'       => $this->_get_subtitle_report(['start_date' => $startDate, 'end_date' => $endDate]),
+            'chart_type'     => 'reports/graphs/bar',
+            'labels_1'       => $labels,
+            'series_data_1'  => $series,
+            'summary_data_1' => $summary,
+            'yaxis_title'    => lang('Reports.revenue'),
+            'xaxis_title'    => lang('Reports.supplier'),
+            'show_currency'  => true,
+        ];
+
+        return view('reports/graphical', $data);
+    }
+
     /**
      * Gets the specific customer input view. Used in app/Config/Routes.php
      *
@@ -1351,6 +1527,9 @@ class Reports extends Secure_Controller
                 $details_data[$row['sale_id']][] = [
                     $drow['name'],
                     $drow['category'],
+                    $drow['season'],
+                    $drow['color'],
+                    $drow['size'],
                     $drow['item_number'],
                     $drow['description'],
                     to_quantity_decimals($drow['quantity_purchased']),
@@ -1478,6 +1657,9 @@ class Reports extends Secure_Controller
                 $details_data[$row['sale_id']][] = [
                     $drow['name'],
                     $drow['category'],
+                    $drow['season'],
+                    $drow['color'],
+                    $drow['size'],
                     $drow['item_number'],
                     $drow['description'],
                     to_quantity_decimals($drow['quantity_purchased']),
@@ -1610,6 +1792,9 @@ class Reports extends Secure_Controller
                 $details_data[$row['sale_id']][] = [
                     $drow['name'],
                     $drow['category'],
+                    $drow['season'],
+                    $drow['color'],
+                    $drow['size'],
                     $drow['item_number'],
                     $drow['description'],
                     to_quantity_decimals($drow['quantity_purchased']),
@@ -1881,6 +2066,9 @@ class Reports extends Secure_Controller
                 $details_data[$row['sale_id']][] = array_merge([
                     $drow['name'],
                     $drow['category'],
+                    $drow['season'],
+                    $drow['color'],
+                    $drow['size'],
                     $drow['item_number'],
                     $drow['description'],
                     $quantity_purchased,
