@@ -16,6 +16,7 @@ use App\Models\Stock_location;
 use App\Models\Supplier;
 use Tests\Support\DatabaseBootstrapTrait;
 use Tests\Support\EmployeeFixtureTrait;
+use Tests\Support\ItemFixtureTrait;
 
 class ItemsControllerTest extends CIUnitTestCase
 {
@@ -23,6 +24,7 @@ class ItemsControllerTest extends CIUnitTestCase
     use DatabaseBootstrapTrait;
     use FeatureTestTrait;
     use EmployeeFixtureTrait;
+    use ItemFixtureTrait;
 
     protected $migrate = true;
     protected $migrateOnce = true;
@@ -89,6 +91,9 @@ class ItemsControllerTest extends CIUnitTestCase
         return [
             'name'          => 'Test Item ' . uniqid(),
             'category'      => 'Test Category',
+            'season'        => 'SS26',
+            'color'         => 'Blue',
+            'size'          => 'M',
             'description'   => 'Test Item',
             'cost_price'    => '1.00',
             'unit_price'    => '5.00',
@@ -2090,7 +2095,7 @@ class ItemsControllerTest extends CIUnitTestCase
         $itemId = $this->createTestItem();
         $this->item_quantity->save_value(['item_id' => $itemId, 'location_id' => $locAId, 'quantity' => 10], $itemId, $locAId);
 
-        $invalidLocations = [0, -1, 999999999, [1, 2]];
+        $invalidLocations = ['0', '-1', '999999999', ['1', '2']];
         foreach ($invalidLocations as $stockLocation) {
             $response = $this->post("/items/saveInventory/{$itemId}", [
                 'stock_location' => $stockLocation,

@@ -111,19 +111,6 @@ use App\Models\Inventory;
         </tr>
     </thead>
     <tbody id="inventory_result">
-        <?php
-        // The tbody content of the table will be filled in by the javascript (see bottom of page)
-        $employee = model(Employee::class);
-$inventory        = model(Inventory::class);
-
-$inventoryArray = $inventory->get_inventory_data_for_item($item_info->item_id)->getResultArray();
-$employeeName   = [];
-
-foreach ($inventoryArray as $row) {
-    $employeeData   = $employee->getInfo($row['trans_user']);
-    $employeeName[] = $employeeData->first_name . ' ' . $employeeData->last_name;
-}
-?>
     </tbody>
 </table>
 
@@ -136,8 +123,8 @@ foreach ($inventoryArray as $row) {
         const item_quantities = <?= json_encode(esc($item_quantities, 'raw')) ?>;
         document.getElementById("quantity").value = parseFloat(item_quantities[location_id]).toFixed(<?= quantity_decimals() ?>);
 
-        const inventory_data = <?= json_encode(esc($inventoryArray, 'raw')) ?>;
-        const employee_data = <?= json_encode(esc($employeeName, 'raw')) ?>;
+        const inventory_data = <?= json_encode(esc($inventory_data ?? [], 'raw')) ?>;
+        const employee_data = <?= json_encode(esc($employee_names ?? [], 'raw')) ?>;
 
         const table = document.getElementById("inventory_result");
 
